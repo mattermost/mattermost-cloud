@@ -47,7 +47,7 @@ Key server flags relevant to a new infra deployment:
 ### Gateway API (HTTPRoute) with Cilium
 
 To route new installations through a Cilium Gateway instead of ingress-nginx, set:
-- `--cni=cilium` — replaces the standard `deny-metadata-access` NetworkPolicy with a CiliumNetworkPolicy that blocks the metadata service and allows the Gateway to reach Mattermost on port 8065
+- `--cni=cilium` - replaces the standard `deny-metadata-access` NetworkPolicy with a CiliumNetworkPolicy that blocks the metadata service for every pod in the installation namespace (Mattermost pods and Jobs such as the update check and backup/restore) and allows the Gateway to reach Mattermost on port 8065
 - `--default-ingress-type=httproute` — used when an installation request does not set `IngressType`
 - `--default-gateway-name`, `--default-gateway-namespace`, `--default-gateway-section-name` — the Gateway that HTTPRoutes attach to when a request does not set `GatewayConfig` (e.g. `cilium-gateway`, `kube-system`, `https`)
 
