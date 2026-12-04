@@ -1012,3 +1012,43 @@ func TestGenerateAffinityConfig(t *testing.T) {
 		assert.Equal(t, expectedLabels, terms[1].PodAffinityTerm.LabelSelector.MatchLabels)
 	})
 }
+
+func TestGetMattermostEnvWithOverridesPluginSecurityDefaults(t *testing.T) {
+	const (
+		enableUploads    = "MM_PLUGINSETTINGS_ENABLEUPLOADS"
+		requireSignature = "MM_PLUGINSETTINGS_REQUIREPLUGINSIGNATURE"
+	)
+
+	t.Run("defaults applied when unset", func(t *testing.T) {
+		env := getMattermostEnvWithOverrides(&model.Installation{ID: "id1"})
+		assert.Equal(t, "false", env[enableUploads].Value)
+		assert.Equal(t, "true", env[requireSignature].Value)
+	})
+
+	t.Run("explicit installation env is kept", func(t *testing.T) {
+		env := getMattermostEnvWithOverrides(&model.Installation{
+			ID: "id1",
+			MattermostEnv: model.EnvVarMap{
+				enableUploads: {Value: "true"},
+			},
+		})
+		assert.Equal(t, "true", env[enableUploads].Value)
+		assert.Equal(t, "true", env[requireSignature].Value)
+	})
+
+	t.Run("explicit priority env is kept", func(t *testing.T) {
+		env := getMattermostEnvWithOverrides(&model.Installation{
+			ID: "id1",
+			MattermostEnv: model.EnvVarMap{
+				enableUploads:    {Value: "false"},
+				requireSignature: {Value: "true"},
+			},
+			PriorityEnv: model.EnvVarMap{
+				enableUploads:    {Value: "true"},
+				requireSignature: {Value: "false"},
+			},
+		})
+		assert.Equal(t, "true", env[enableUploads].Value)
+		assert.Equal(t, "false", env[requireSignature].Value)
+	})
+}
