@@ -1411,6 +1411,15 @@ func getMattermostEnvWithOverrides(installation *model.Installation) model.EnvVa
 	}
 	mattermostEnv["MM_SERVICESETTINGS_ENABLELOCALMODE"] = model.EnvVar{Value: "true"}
 
+	// Plugin security defaults. Plugin server code runs inside the installation
+	// pod, so an uploaded unsigned plugin can reach anything the pod can.
+	// The Mattermost Operator sets MM_PLUGINSETTINGS_ENABLEUPLOADS=true unless
+	// the env overrides it, so default to the safe values here. These are only
+	// defaults: an explicit value from the group, installation or priority env
+	// is kept, so a deliberate opt-in still works.
+	setEnvVarIfUnset(mattermostEnv, "MM_PLUGINSETTINGS_ENABLEUPLOADS", "false")
+	setEnvVarIfUnset(mattermostEnv, "MM_PLUGINSETTINGS_REQUIREPLUGINSIGNATURE", "true")
+
 	// Filestore overrides.
 	if !installation.InternalFilestore() {
 		mattermostEnv["MM_FILESETTINGS_AMAZONS3SSE"] = model.EnvVar{Value: "true"}
@@ -1431,6 +1440,14 @@ func getMattermostEnvWithOverrides(installation *model.Installation) model.EnvVa
 	}
 
 	return mattermostEnv
+}
+
+// setEnvVarIfUnset sets key to value unless the env already defines it.
+func setEnvVarIfUnset(env model.EnvVarMap, key, value string) {
+	if _, ok := env[key]; ok {
+		return
+	}
+	env[key] = model.EnvVar{Value: value}
 }
 
 // getIngressAnnotations returns ingress annotations used by Mattermost installations.
