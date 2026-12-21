@@ -83,7 +83,6 @@ func TestMultitenantPostgresTenantIsolation(t *testing.T) {
 		db:           admin,
 	}
 	for _, tenant := range tenants {
-		tenant := tenant
 		t.Cleanup(func() {
 			// Not tied to the test context as it may be cancelled by now.
 			_, err := admin.Exec(fmt.Sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE)", tenant.database))
