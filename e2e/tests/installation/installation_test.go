@@ -10,9 +10,12 @@ package installation
 import (
 	"context"
 	"math/rand"
+	"os"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/mattermost/mattermost-cloud/model"
 	"github.com/pkg/errors"
 
 	"github.com/mattermost/mattermost-cloud/e2e/tests/shared"
@@ -88,4 +91,51 @@ func checkTestError(t *testing.T, test *shared.Test, err error) {
 		test.Logger.WithError(err).Error("Test failure")
 	}
 	require.NoError(t, err)
+}
+
+// tenantIsolationSupportedDBTypes are the database types the isolation check
+// understands: multitenant Postgres, reached with the installation's own
+// credentials.
+var tenantIsolationSupportedDBTypes = []string{
+	model.InstallationDatabaseMultiTenantRDSPostgres,
+	model.InstallationDatabaseMultiTenantRDSPostgresPGBouncer,
+}
+
+// Test_TenantIsolation creates two installations on shared multitenant
+// Postgres infrastructure and checks that one's database credentials cannot be
+// used to reach the other's data. It needs to be able to connect to the
+// installations' database host (for example the in-cluster pgbouncer service)
+// from where the tests run.
+//
+// Set SKIP_TENANT_ISOLATION_TESTS to any value to skip it.
+func Test_TenantIsolation(t *testing.T) {
+	// Every reason to skip is decided here, before SetupTestWithDefaults.
+	// Setup copies INSTALLATION_ID and CLUSTER_ID into the suites, and
+	// CleanupTest deletes whatever they point to, even when the test never
+	// ran: skipping after setup would delete operator-configured resources.
+	if os.Getenv("SKIP_TENANT_ISOLATION_TESTS") != "" {
+		t.Skip("SKIP_TENANT_ISOLATION_TESTS is set")
+	}
+	if os.Getenv("INSTALLATION_ID") != "" || os.Getenv("CLUSTER_ID") != "" {
+		t.Skip("INSTALLATION_ID or CLUSTER_ID is set; the tenant isolation test creates and deletes its own two installations")
+	}
+	dbType := os.Getenv("INSTALLATION_DB_TYPE")
+	if !slices.Contains(tenantIsolationSupportedDBTypes, dbType) {
+		t.Skipf("tenant isolation is only tested on %v, not %q", tenantIsolationSupportedDBTypes, dbType)
+	}
+
+	rand.Seed(time.Now().UnixNano())
+
+	test, err := shared.SetupTestWithDefaults("tenant-isolation")
+	require.NoError(t, err)
+	defer test.CleanupTest(t)
+
+	isolationSuite := workflow.NewTenantIsolationSuite(test.InstallationSuite, test.SecondInstallationSuite, test.Logger)
+
+	steps := tenantIsolationSteps(test.ClusterSuite, test.InstallationSuite, test.SecondInstallationSuite, isolationSuite)
+	test.Workflow = workflow.NewWorkflow(steps)
+	test.Steps = steps
+
+	err = test.Run()
+	checkTestError(t, test, err)
 }
