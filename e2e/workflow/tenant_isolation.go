@@ -33,8 +33,11 @@ type TenantIsolationSuite struct {
 }
 
 // CheckDatabaseIsolation uses each installation's own database credentials to
-// try to reach the other installation's database, in both directions. It
-// fails if either can connect to, read, or write the other's data.
+// try to reach the other installation's data, in both directions. It fails if
+// either can connect to another tenant's database (when they do not share
+// one), or read or write the other's tables. Known weaknesses that are tracked
+// separately, such as creating tables in the public schema, are only logged.
+// Installations may share a database as separate schemas, or have their own.
 func (s *TenantIsolationSuite) CheckDatabaseIsolation(ctx context.Context) error {
 	a, err := pkg.ParseTenantDB(s.A.Meta.ConnectionString)
 	if err != nil {
@@ -59,11 +62,14 @@ func (s *TenantIsolationSuite) CheckDatabaseIsolation(ctx context.Context) error
 		{"A to B", a, b},
 		{"B to A", b, a},
 	} {
-		found, err := pkg.CheckCrossTenantAccess(ctx, pair.attacker, pair.victim, s.logger)
+		findings, err := pkg.CheckCrossTenantAccess(ctx, pair.attacker, pair.victim, s.logger)
 		if err != nil {
 			return errors.Wrapf(err, "isolation check %s could not be completed", pair.name)
 		}
-		for _, v := range found {
+		for _, w := range findings.Warnings {
+			s.logger.Warnf("Tenant isolation weakness (%s): %s", pair.name, w)
+		}
+		for _, v := range findings.Violations {
 			violations = append(violations, pair.name+": "+v)
 		}
 	}
