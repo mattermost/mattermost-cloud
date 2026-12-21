@@ -74,9 +74,12 @@ type Test struct {
 	Steps             []*workflow.Step
 	ClusterSuite      *workflow.ClusterSuite
 	InstallationSuite *workflow.InstallationSuite
-	EventsRecorder    *eventstest.EventsRecorder
-	WebhookCleanup    func() error
-	Cleanup           bool
+	// SecondInstallationSuite manages a second installation, for tests that
+	// need two (e.g. tenant isolation). It is unused by other tests.
+	SecondInstallationSuite *workflow.InstallationSuite
+	EventsRecorder          *eventstest.EventsRecorder
+	WebhookCleanup          func() error
+	Cleanup                 bool
 }
 
 func SetupTestWithDefaults(testName string) (*Test, error) {
@@ -134,16 +137,19 @@ func SetupTestWithDefaults(testName string) (*Test, error) {
 
 	installationSuite := workflow.NewInstallationSuite(installationParams, installationMeta, config.DNSSubdomain, client, kubeClient, webhookChan, logger)
 
+	secondInstallationSuite := workflow.NewInstallationSuite(installationParams, workflow.InstallationSuiteMeta{}, config.DNSSubdomain, client, kubeClient, webhookChan, logger)
+
 	eventsRecorder := eventstest.NewEventsRecorder(subOwner, config.EventListenerAddress, logger.WithField("component", "event-recorder"), eventstest.RecordAll)
 
 	return &Test{
-		Logger:            logger,
-		ProvisionerClient: client,
-		WebhookCleanup:    cleanup,
-		ClusterSuite:      clusterSuite,
-		InstallationSuite: installationSuite,
-		EventsRecorder:    eventsRecorder,
-		Cleanup:           config.Cleanup,
+		Logger:                  logger,
+		ProvisionerClient:       client,
+		WebhookCleanup:          cleanup,
+		ClusterSuite:            clusterSuite,
+		InstallationSuite:       installationSuite,
+		SecondInstallationSuite: secondInstallationSuite,
+		EventsRecorder:          eventsRecorder,
+		Cleanup:                 config.Cleanup,
 	}, nil
 }
 
@@ -266,6 +272,12 @@ func (w *Test) CleanupTest(t *testing.T) error {
 		err := w.InstallationSuite.Cleanup(context.Background())
 		if err != nil {
 			w.Logger.WithError(err).Error("Error cleaning up installation")
+		}
+		if w.SecondInstallationSuite != nil && w.SecondInstallationSuite.Meta.InstallationID != "" {
+			err = w.SecondInstallationSuite.Cleanup(context.Background())
+			if err != nil {
+				w.Logger.WithError(err).Error("Error cleaning up second installation")
+			}
 		}
 		err = w.ClusterSuite.Cleanup(context.Background())
 		if err != nil {

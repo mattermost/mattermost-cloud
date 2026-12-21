@@ -185,6 +185,18 @@ func (w *InstallationSuite) CheckClusterInstallationStatus(ctx context.Context) 
 	return pkg.WaitForClusterInstallationReadyStatus(w.client, w.Meta.ClusterInstallationID, w.logger)
 }
 
+// GetConnectionStr saves the db connection string currently configured for
+// the installation, without running a bulk export.
+func (w *InstallationSuite) GetConnectionStr(ctx context.Context) error {
+	connectionString, err := pkg.GetConnectionString(w.client, w.Meta.ClusterInstallationID)
+	if err != nil {
+		return errors.Wrap(err, "while getting connection str")
+	}
+	w.Meta.ConnectionString = connectionString
+
+	return nil
+}
+
 // GetConnectionStrAndExport saves db connection string currently configured for installation and export statistics.
 func (w *InstallationSuite) GetConnectionStrAndExport(ctx context.Context) error {
 	connectionString, err := pkg.GetConnectionString(w.client, w.Meta.ClusterInstallationID)

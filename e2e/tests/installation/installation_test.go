@@ -10,9 +10,11 @@ package installation
 import (
 	"context"
 	"math/rand"
+	"os"
 	"testing"
 	"time"
 
+	"github.com/mattermost/mattermost-cloud/model"
 	"github.com/pkg/errors"
 
 	"github.com/mattermost/mattermost-cloud/e2e/tests/shared"
@@ -88,4 +90,37 @@ func checkTestError(t *testing.T, test *shared.Test, err error) {
 		test.Logger.WithError(err).Error("Test failure")
 	}
 	require.NoError(t, err)
+}
+
+// Test_TenantIsolation creates two installations on shared multitenant
+// Postgres infrastructure and checks that one's database credentials cannot be
+// used to reach the other's database. It needs to be able to connect to the
+// installations' database host (for example the in-cluster pgbouncer service)
+// from where the tests run.
+//
+// Set SKIP_TENANT_ISOLATION_TESTS to any value to skip it.
+func Test_TenantIsolation(t *testing.T) {
+	if os.Getenv("SKIP_TENANT_ISOLATION_TESTS") != "" {
+		t.Skip("SKIP_TENANT_ISOLATION_TESTS is set")
+	}
+
+	rand.Seed(time.Now().UnixNano())
+
+	test, err := shared.SetupTestWithDefaults("tenant-isolation")
+	require.NoError(t, err)
+	defer test.CleanupTest(t)
+
+	dbType := test.InstallationSuite.Params.DBType
+	if dbType != model.InstallationDatabaseMultiTenantRDSPostgres && dbType != model.InstallationDatabaseMultiTenantRDSPostgresPGBouncer {
+		t.Skipf("tenant isolation is only tested on multitenant Postgres databases, not %q", dbType)
+	}
+
+	isolationSuite := workflow.NewTenantIsolationSuite(test.InstallationSuite, test.SecondInstallationSuite, test.Logger)
+
+	steps := tenantIsolationSteps(test.ClusterSuite, test.InstallationSuite, test.SecondInstallationSuite, isolationSuite)
+	test.Workflow = workflow.NewWorkflow(steps)
+	test.Steps = steps
+
+	err = test.Run()
+	checkTestError(t, test, err)
 }

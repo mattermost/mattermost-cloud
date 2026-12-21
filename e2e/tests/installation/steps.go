@@ -162,3 +162,41 @@ func basicCreateDeleteInstallationSteps(clusterSuite *workflow.ClusterSuite, ins
 
 	return steps
 }
+
+// tenantIsolationSteps creates two installations on the same database
+// infrastructure and checks that neither can reach the other's database with
+// its own credentials. Installations are created one after the other as the
+// webhook channel is shared.
+func tenantIsolationSteps(clusterSuite *workflow.ClusterSuite, a, b *workflow.InstallationSuite, isolationSuite *workflow.TenantIsolationSuite) []*workflow.Step {
+	var initialDepends []string
+	var steps []*workflow.Step
+
+	if !clusterSuite.Params.UseExistingCluster {
+		initialDepends = []string{"CreateCluster"}
+		steps = []*workflow.Step{
+			{
+				Name:              "CreateCluster",
+				Func:              clusterSuite.CreateCluster,
+				DependsOn:         []string{},
+				GetExpectedEvents: clusterSuite.ClusterCreationEvents,
+			},
+		}
+	}
+
+	return append(steps, []*workflow.Step{
+		{Name: "CreateInstallationA", Func: a.CreateInstallation, DependsOn: initialDepends},
+		{Name: "GetCIA", Func: a.GetCI, DependsOn: []string{"CreateInstallationA"}},
+		{Name: "CheckCIStatusA", Func: a.CheckClusterInstallationStatus, DependsOn: []string{"GetCIA"}},
+		{Name: "GetConnectionStrA", Func: a.GetConnectionStr, DependsOn: []string{"CheckCIStatusA"}},
+
+		{Name: "CreateInstallationB", Func: b.CreateInstallation, DependsOn: []string{"GetConnectionStrA"}},
+		{Name: "GetCIB", Func: b.GetCI, DependsOn: []string{"CreateInstallationB"}},
+		{Name: "CheckCIStatusB", Func: b.CheckClusterInstallationStatus, DependsOn: []string{"GetCIB"}},
+		{Name: "GetConnectionStrB", Func: b.GetConnectionStr, DependsOn: []string{"CheckCIStatusB"}},
+
+		{Name: "CheckDatabaseIsolation", Func: isolationSuite.CheckDatabaseIsolation, DependsOn: []string{"GetConnectionStrB"}},
+
+		{Name: "DeleteInstallationB", Func: b.Cleanup, DependsOn: []string{"CheckDatabaseIsolation"}},
+		{Name: "DeleteInstallationA", Func: a.Cleanup, DependsOn: []string{"DeleteInstallationB"}},
+	}...)
+}
